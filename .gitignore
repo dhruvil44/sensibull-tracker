@@ -1,0 +1,4 @@
+node_modules/
+sensibull_tracker.db
+*.db
+*.log

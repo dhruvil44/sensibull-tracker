@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sensibull Tracker</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #0d1117; --surface: #161b22; --surface2: #21262d;
+    --border: #30363d; --text: #e6edf3; --text-muted: #8b949e;
+    --green: #3fb950; --green-dim: #1a3a22;
+    --red: #f85149; --red-dim: #3a1a1a;
+    --blue: #58a6ff; --orange: #d29922;
+    --purple: #bc8cff; --yellow: #e3b341;
+    --radius: 8px;
+  }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; font-size: 14px; min-height: 100vh; }
+  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  /* ── Topbar ── */
+  .topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 20px; height: 56px; display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+  .logo { font-size: 16px; font-weight: 700; color: var(--blue); display: flex; align-items: center; gap: 8px; }
+  .logo span { color: var(--text-muted); font-weight: 400; font-size: 13px; }
+  .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  .status-badge { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 500; border: 1px solid; }
+  .status-badge.live { color: var(--green); border-color: var(--green); background: var(--green-dim); }
+  .status-badge.stopped { color: var(--text-muted); border-color: var(--border); background: var(--surface2); }
+  .status-badge.error { color: var(--red); border-color: var(--red); background: var(--red-dim); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .dot.pulse { animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  /* ── Layout ── */
+  .main { display: flex; flex: 1; overflow: hidden; }
+  .sidebar { width: 240px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto; }
+  .nav-item { padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 10px; color: var(--text-muted); border-left: 3px solid transparent; transition: all 0.15s; user-select: none; }
+  .nav-item:hover { background: var(--surface2); color: var(--text); }
+  .nav-item.active { color: var(--blue); border-left-color: var(--blue); background: rgba(88,166,255,0.08); }
+  .nav-icon { font-size: 16px; width: 20px; text-align: center; }
+  .sidebar-section { padding: 10px 16px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); font-weight: 600; margin-top: 8px; }
+  .content { flex: 1; overflow-y: auto; padding: 20px; background: var(--bg); }
+
+  /* ── Pages ── */
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ── Cards ── */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  .card-title { font-size: 13px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+
+  /* ── Stats ── */
+  .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .stat-label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+  .stat-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+  .stat-value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+  .stat-value.green { color: var(--green); }
+  .stat-value.red { color: var(--red); }
+  .stat-value.blue { color: var(--blue); }
+  .stat-value.neutral { color: var(--text); }
+
+  /* ── Grouped positions ── */
+  .group-block { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 14px; overflow: hidden; }
+  .group-header { background: var(--surface2); padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .group-underlying { font-size: 15px; font-weight: 700; color: var(--blue); font-family: monospace; }
+  .group-expiry { font-size: 12px; color: var(--text-muted); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; }
+  .group-spot { font-size: 12px; color: var(--text-muted); }
+  .group-pnl-block { margin-left: auto; text-align: right; }
+  .group-pnl-total { font-size: 15px; font-weight: 700; font-family: monospace; }
+  .group-pnl-breakdown { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .group-pnl-breakdown .ub { color: var(--purple); }
+  .group-pnl-breakdown .bk { color: var(--yellow); }
+
+  /* ── Trades table ── */
+  .trades-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .trades-table th { text-align: left; padding: 8px 14px; color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
+  .trades-table td { padding: 10px 14px; border-bottom: 1px solid rgba(48,54,61,0.4); vertical-align: middle; }
+  .trades-table tr:last-child td { border-bottom: none; }
+  .trades-table tr:hover td { background: rgba(255,255,255,0.02); }
+  .instrument-chip { font-family: monospace; font-weight: 600; font-size: 13px; }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; margin-left: 5px; }
+  .tag-CE { background: rgba(63,185,80,0.15); color: var(--green); }
+  .tag-PE { background: rgba(248,81,73,0.15); color: var(--red); }
+  .tag-FUT { background: rgba(88,166,255,0.15); color: var(--blue); }
+  .pnl-cell { display: flex; flex-direction: column; gap: 2px; }
+  .pnl-total { font-weight: 700; font-family: monospace; }
+  .pnl-detail { font-size: 11px; font-family: monospace; }
+  .pnl-pos { color: var(--green); }
+  .pnl-neg { color: var(--red); }
+  .pnl-zero { color: var(--text-muted); }
+  .pnl-unrealised { color: var(--purple); }
+  .pnl-realised { color: var(--yellow); }
+
+  /* ── Event log ── */
+  .event-log { display: flex; flex-direction: column; gap: 5px; max-height: 440px; overflow-y: auto; }
+  .event-item { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; display: grid; grid-template-columns: 70px 110px 1fr auto; gap: 12px; align-items: start; font-size: 12px; transition: border-color 0.2s; }
+  .event-item.new-flash { animation: flashNew 1.2s ease-out; }
+  @keyframes flashNew { 0% { border-color: var(--blue); background: rgba(88,166,255,0.1); } 100% { border-color: var(--border); background: var(--surface2); } }
+
+  .event-type-badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; text-align: center; white-space: nowrap; }
+  .badge-OPENED       { background: rgba(63,185,80,0.15);  color: var(--green); }
+  .badge-EXITED       { background: rgba(248,81,73,0.15);  color: var(--red); }
+  .badge-ADDED        { background: rgba(88,166,255,0.15); color: var(--blue); }
+  .badge-PARTIAL_EXIT { background: rgba(210,153,34,0.2);  color: var(--yellow); }
+  .badge-SESSION_END  { background: rgba(139,148,158,0.15);color: var(--text-muted); }
+
+  .event-instrument { font-family: monospace; font-weight: 600; color: var(--text); }
+  .event-notes { color: var(--text-muted); font-size: 11px; margin-top: 3px; line-height: 1.5; }
+  .event-time { color: var(--text-muted); font-family: monospace; font-size: 11px; padding-top: 2px; }
+  .event-pnl { text-align: right; font-family: monospace; font-weight: 600; white-space: nowrap; }
+
+  /* ── Buttons ── */
+  .btn { padding: 7px 14px; border-radius: 6px; border: none; cursor: pointer; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); color: #0d1117; }
+  .btn-primary:hover:not(:disabled) { background: #79bfff; }
+  .btn-success { background: var(--green); color: #0d1117; }
+  .btn-success:hover:not(:disabled) { background: #52d96b; }
+  .btn-danger { background: var(--red); color: white; }
+  .btn-danger:hover:not(:disabled) { background: #ff6b6b; }
+  .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface2); color: var(--text); }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+  /* ── Forms ── */
+  .form-group { margin-bottom: 16px; }
+  .form-label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 6px; font-weight: 500; }
+  .form-input { width: 100%; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 13px; outline: none; transition: border-color 0.15s; }
+  .form-input:focus { border-color: var(--blue); }
+
+  /* ── Setup page ── */
+  .setup-container { max-width: 480px; margin: 40px auto; }
+  .setup-icon { font-size: 44px; margin-bottom: 14px; text-align: center; }
+  .setup-title { font-size: 22px; font-weight: 700; margin-bottom: 8px; text-align: center; }
+  .setup-desc { color: var(--text-muted); font-size: 14px; line-height: 1.6; margin-bottom: 28px; text-align: center; }
+  .setup-steps { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 24px; }
+  .setup-step { display: flex; gap: 12px; align-items: flex-start; padding: 7px 0; }
+  .step-num { width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #0d1117; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
+  .step-text { font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+  .step-text strong { color: var(--text); }
+
+  /* ── Trader ID panel ── */
+  .trader-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  .trader-panel-title { font-size: 14px; font-weight: 600; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+  .trader-input-row { display: flex; gap: 10px; align-items: flex-end; }
+  .trader-input-row .form-group { flex: 1; margin: 0; }
+  .interval-row { display: flex; gap: 10px; margin-top: 12px; align-items: flex-end; }
+  .interval-row .form-group { flex: 1; margin: 0; }
+
+  /* ── Sessions table ── */
+  .sessions-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .sessions-table th { text-align: left; padding: 8px 12px; color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
+  .sessions-table td { padding: 11px 12px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+  .sessions-table tr:last-child td { border-bottom: none; }
+  .sessions-table tr:hover td { background: var(--surface2); }
+
+  /* ── Toast ── */
+  #toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 1000; }
+  .toast { padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 500; border: 1px solid; min-width: 220px; animation: slideIn 0.3s ease; cursor: pointer; }
+  @keyframes slideIn { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  .toast.success { background: var(--green-dim); border-color: var(--green); color: var(--green); }
+  .toast.error   { background: var(--red-dim);   border-color: var(--red);   color: var(--red); }
+  .toast.info    { background: rgba(88,166,255,0.1); border-color: var(--blue); color: var(--blue); }
+
+  /* ── Empty state ── */
+  .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }
+  .empty-icon { font-size: 38px; margin-bottom: 10px; }
+
+  ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="logo">📈 Sensibull Tracker <span id="traderIdDisplay"></span></div>
+    <div class="topbar-actions">
+      <div id="pollStatus" class="status-badge stopped"><div class="dot"></div><span>Stopped</span></div>
+      <button class="btn btn-ghost btn-sm" onclick="triggerManualPoll()">⟳ Poll Now</button>
+      <button id="mainPollBtn" class="btn btn-success btn-sm" onclick="togglePolling()">▶ Start Polling</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <div style="padding: 16px 16px 8px;">
+        <div id="authBadge" style="padding: 8px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; text-align: center; background: var(--red-dim); color: var(--red); border: 1px solid var(--red); cursor: pointer;" onclick="showPage('setup')">🔒 Not Logged In</div>
+      </div>
+
+      <div class="sidebar-section">Navigation</div>
+      <div class="nav-item active" onclick="showPage('live')" data-page="live"><span class="nav-icon">🔴</span> Live Positions</div>
+      <div class="nav-item" onclick="showPage('events')" data-page="events"><span class="nav-icon">📋</span> Event Log <span id="eventCountBadge" style="margin-left:auto;background:var(--blue);color:#0d1117;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;display:none;">0</span></div>
+      <div class="nav-item" onclick="showPage('sessions')" data-page="sessions"><span class="nav-icon">📅</span> Sessions</div>
+      <div class="nav-item" onclick="showPage('analytics')" data-page="analytics"><span class="nav-icon">📊</span> Analytics</div>
+      <div class="nav-item" onclick="showPage('saved')" data-page="saved"><span class="nav-icon">💾</span> Saved Trades</div>
+      <div class="sidebar-section">Config</div>
+      <div class="nav-item" onclick="showPage('setup')" data-page="setup"><span class="nav-icon">⚙️</span> Setup & Login</div>
+
+      <div style="padding:16px;border-top:1px solid var(--border);margin-top:auto;">
+        <div style="font-size:11px;color:var(--text-muted);">
+          <div>Last poll: <span id="lastPollTime">—</span></div>
+          <div>Interval: <span id="intervalDisplay">—</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+
+      <!-- ── SETUP PAGE ── -->
+      <div id="page-setup" class="page active">
+        <div class="setup-container">
+          <div class="setup-icon">🔐</div>
+          <div class="setup-title">Connect to Sensibull</div>
+          <div class="setup-desc">Login with your Zerodha account first, then enter the trader ID you want to track.</div>
+
+          <!-- Step 1: Login -->
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-title">Step 1 — Login with Zerodha</div>
+            <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;line-height:1.6;">A Chrome window will open. Complete the Zerodha login there. Your credentials stay with Zerodha — this app only stores the session cookie.</p>
+            <button class="btn btn-primary" style="width:100%;justify-content:center;padding:10px;" onclick="startLogin()">🔑 Open Zerodha Login Window</button>
+            <div id="loginStatus" style="margin-top:12px;font-size:13px;color:var(--text-muted);display:none;"></div>
+          </div>
+
+          <!-- Step 2: Trader ID -->
+          <div class="card" id="step2Card" style="margin-bottom:16px;opacity:0.5;pointer-events:none;">
+            <div class="card-title">Step 2 — Set Trader to Track</div>
+            <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Enter the Sensibull trader ID from the URL: <code style="color:var(--blue);background:var(--surface2);padding:2px 6px;border-radius:4px;">web.sensibull.com/verified-pnl/<strong>trader-id</strong>/live-positions</code></p>
+            <div class="trader-input-row">
+              <div class="form-group">
+                <label class="form-label">Sensibull Trader ID</label>
+                <input type="text" class="form-input" id="traderIdInput" placeholder="e.g. successful-gazelle">
+              </div>
+              <button class="btn btn-ghost" onclick="saveTraderAndGo()" style="margin-bottom:0;flex-shrink:0;">Set Trader →</button>
+            </div>
+            <div class="interval-row">
+              <div class="form-group">
+                <label class="form-label">Poll Interval (seconds)</label>
+                <input type="number" class="form-input" id="intervalInput" value="30" min="10" max="300">
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ── LIVE PAGE ── -->
+      <div id="page-live" class="page">
+
+        <!-- Trader config panel -->
+        <div class="trader-panel">
+          <div class="trader-panel-title">👤 Trader</div>
+        <div class="trader-input-row">
+          <div class="form-group">
+            <label class="form-label">Sensibull Trader ID</label>
+            <input type="text" class="form-input" id="liveTraderIdInput" placeholder="e.g. successful-gazelle">
+          </div>
+          <div class="form-group" style="width:140px;">
+            <label class="form-label">Interval (sec)</label>
+            <input type="number" class="form-input" id="liveIntervalInput" value="30" min="10" max="300">
+          </div>
+          <button id="liveMainPollBtn" class="btn btn-success" onclick="togglePollingFromLive()" style="flex-shrink:0;margin-bottom:0;">▶ Start Polling</button>
+        </div>
+        <div class="interval-row" style="margin-top:12px;">
+          <div class="form-group" style="max-width:180px;">
+            <label class="form-label">Save Date</label>
+            <input type="date" class="form-input" id="saveTradesDate">
+          </div>
+          <button class="btn btn-ghost" onclick="saveTradesForDay()" style="flex-shrink:0;">Save Trades For This User</button>
+        </div>
+      </div>
+
+        <!-- Stats -->
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="stat-label">Total PnL</div>
+            <div class="stat-value neutral" id="statTotalPnl">₹0</div>
+            <div class="stat-sub" id="statPnlBreakdown"></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">ROI</div>
+            <div class="stat-value blue" id="statRoi">—</div>
+            <div class="stat-sub" id="statCapital"></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Open Positions</div>
+            <div class="stat-value blue" id="statPositionCount">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Last Update</div>
+            <div class="stat-value neutral" style="font-size:15px;" id="statLastUpdate">—</div>
+          </div>
+        </div>
+
+        <!-- Live positions grouped -->
+        <div class="card">
+          <div class="card-title">🔴 Live Positions <span id="liveTag" style="display:none;font-weight:400;font-size:11px;text-transform:none;letter-spacing:0;background:var(--green-dim);color:var(--green);border:1px solid var(--green);padding:2px 8px;border-radius:10px;margin-left:4px;">LIVE</span></div>
+          <div id="livePositionsContainer">
+            <div class="empty-state"><div class="empty-icon">📭</div><p>No live positions yet. Start polling to see positions.</p></div>
+          </div>
+        </div>
+
+        <!-- Recent events -->
+        <div class="card">
+          <div class="card-title">⚡ Recent Events</div>
+          <div class="event-log" id="recentEventLog">
+            <div class="empty-state"><div class="empty-icon">📭</div><p>No events yet.</p></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── EVENTS PAGE ── -->
+      <div id="page-events" class="page">
+        <div class="card">
+          <div class="card-title">📋 All Events</div>
+          <div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;">
+            <input type="date" class="form-input" id="eventsFromDate" style="width:160px;" onchange="loadEvents()">
+            <input type="date" class="form-input" id="eventsToDate" style="width:160px;" onchange="loadEvents()">
+            <select class="form-input" id="eventsTypeFilter" style="width:160px;" onchange="loadEvents()">
+              <option value="">All Types</option>
+              <option value="OPENED">OPENED</option>
+              <option value="EXITED">EXITED</option>
+              <option value="ADDED">ADDED</option>
+              <option value="PARTIAL_EXIT">PARTIAL EXIT</option>
+              <option value="SESSION_END">SESSION END</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" onclick="loadEvents()">🔄 Refresh</button>
+          </div>
+          <div class="event-log" id="allEventLog" style="max-height:600px;">
+            <div class="empty-state"><div class="empty-icon">📭</div><p>No events found.</p></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── SESSIONS PAGE ── -->
+      <div id="page-sessions" class="page">
+        <div class="card">
+          <div class="card-title">📅 Trading Sessions</div>
+          <div id="sessionsContainer"><div class="empty-state"><div class="empty-icon">📭</div><p>No sessions yet.</p></div></div>
+        </div>
+      </div>
+
+      <!-- ── ANALYTICS PAGE ── -->
+      <div id="page-analytics" class="page">
+        <div class="card">
+          <div class="card-title">📊 Analytics</div>
+          <div style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
+            <div><div class="form-label">From</div><input type="date" class="form-input" id="analyticsFrom" style="width:160px;"></div>
+            <div><div class="form-label">To</div><input type="date" class="form-input" id="analyticsTo" style="width:160px;"></div>
+            <button class="btn btn-primary btn-sm" onclick="loadAnalytics()">📊 Analyze</button>
+          </div>
+          <div id="analyticsContainer"><div class="empty-state"><div class="empty-icon">📊</div><p>Select a date range and click Analyze.</p></div></div>
+        </div>
+      </div>
+
+      <!-- ── SAVED TRADES PAGE ── -->
+      <div id="page-saved" class="page">
+        <div class="card">
+          <div class="card-title">Saved Trade Days</div>
+          <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+            <div class="form-group" style="width:220px;margin:0;">
+              <label class="form-label">Trader ID</label>
+              <input type="text" class="form-input" id="savedTraderIdInput" placeholder="e.g. successful-gazelle">
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="loadSavedDays()">Load</button>
+          </div>
+          <div id="savedDaysContainer" style="margin-top:14px;">
+            <div class="empty-state"><div class="empty-icon">📭</div><p>No saved days yet.</p></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Saved Day Details</div>
+          <div id="savedDayDetails">
+            <div class="empty-state"><div class="empty-icon">📭</div><p>Select a saved day to view details.</p></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div id="toasts"></div>
+
+<script>
+// ══════════════════════════════════════════════════════
+// INR Formatting
+// ══════════════════════════════════════════════════════
+function fmtINR(n, showSign = false) {
+  if (n == null || isNaN(n)) return '₹0';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : (showSign && n > 0 ? '+' : '');
+  let str;
+  if (abs >= 1e7)      str = (abs / 1e7).toFixed(2) + ' Cr';
+  else if (abs >= 1e5) str = (abs / 1e5).toFixed(2) + ' L';
+  else if (abs >= 1e3) str = (abs / 1e3).toFixed(2) + 'K';
+  else                 str = abs.toFixed(2);
+  return sign + '₹' + str;
+}
+
+function fmtINRShort(n) { return fmtINR(n, true); }
+
+function pnlClass(n) {
+  if (n == null) return 'pnl-zero';
+  return n > 0 ? 'pnl-pos' : n < 0 ? 'pnl-neg' : 'pnl-zero';
+}
+
+function fmtTime(dt) {
+  if (!dt) return '—';
+  return new Date(dt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+
+function fmtDate(dt) {
+  if (!dt) return '—';
+  return new Date(dt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function fmtDuration(ms) {
+  if (!ms || ms < 0) return '—';
+  const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+// ══════════════════════════════════════════════════════
+// State
+// ══════════════════════════════════════════════════════
+let isPolling = false;
+let recentEvents = [];
+let lastGroups = [];
+const MAX_RECENT = 60;
+
+// ══════════════════════════════════════════════════════
+// Navigation
+// ══════════════════════════════════════════════════════
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + name)?.classList.add('active');
+  document.querySelector(`[data-page="${name}"]`)?.classList.add('active');
+  if (name === 'events') loadEvents();
+  if (name === 'sessions') loadSessions();
+  if (name === 'saved') loadSavedDays();
+  if (name === 'analytics') {
+    const to = new Date(), from = new Date();
+    from.setDate(from.getDate() - 30);
+    document.getElementById('analyticsFrom').value = from.toISOString().split('T')[0];
+    document.getElementById('analyticsTo').value = to.toISOString().split('T')[0];
+  }
+}
+
+// ══════════════════════════════════════════════════════
+// SSE
+// ══════════════════════════════════════════════════════
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  es.onmessage = e => { try { handleMessage(JSON.parse(e.data)); } catch {} };
+  es.onerror = () => { updatePollStatus('error', 'Conn. error'); setTimeout(connectSSE, 5000); };
+}
+
+function handleMessage(msg) {
+  switch (msg.type) {
+    case 'connected':
+      checkAuthStatus();
+      if (msg.data.status?.polling) { isPolling = true; updatePollStatus('live', 'Live'); updatePollBtns(); }
+      break;
+    case 'poll':
+      document.getElementById('lastPollTime').textContent = fmtTime(msg.time);
+      if (msg.data.status === 'ok') {
+        lastGroups = msg.data.groups || [];
+        renderLivePositions(lastGroups);
+        updateStats(msg.data);
+        document.getElementById('liveTag').style.display = 'inline';
+      } else {
+        renderLivePositions([]);
+        document.getElementById('liveTag').style.display = 'none';
+      }
+      break;
+    case 'event':
+      recentEvents.unshift(msg.data);
+      if (recentEvents.length > MAX_RECENT) recentEvents.pop();
+      renderRecentEvents();
+      incEventBadge();
+      break;
+    case 'status':
+      isPolling = msg.data.polling;
+      updatePollStatus(isPolling ? 'live' : 'stopped', isPolling ? 'Live' : 'Stopped');
+      updatePollBtns();
+      if (msg.data.traderId) {
+        document.getElementById('traderIdDisplay').textContent = '— ' + msg.data.traderId;
+        document.getElementById('intervalDisplay').textContent = `${msg.data.interval / 1000}s`;
+      }
+      break;
+    case 'error':    toast(msg.data.message, 'error'); break;
+    case 'auth_expired': toast('Session expired — please re-login', 'error'); showPage('setup'); break;
+  }
+}
+
+// ══════════════════════════════════════════════════════
+// Auth
+// ══════════════════════════════════════════════════════
+async function checkAuthStatus() {
+  const res = await fetch('/api/auth/status');
+  const data = await res.json();
+  const badge = document.getElementById('authBadge');
+  const step2 = document.getElementById('step2Card');
+
+  if (data.authenticated) {
+    badge.style.cssText = 'padding:8px 12px;border-radius:6px;font-size:12px;font-weight:500;text-align:center;background:var(--green-dim);color:var(--green);border:1px solid var(--green);cursor:pointer;';
+    badge.textContent = `✓ Logged In`;
+    step2.style.opacity = '1';
+    step2.style.pointerEvents = 'auto';
+    if (data.traderId) {
+      document.getElementById('traderIdInput').value = data.traderId;
+      document.getElementById('liveTraderIdInput').value = data.traderId;
+      document.getElementById('traderIdDisplay').textContent = '— ' + data.traderId;
+    }
+    showPage('live');
+  } else {
+    badge.style.cssText = 'padding:8px 12px;border-radius:6px;font-size:12px;font-weight:500;text-align:center;background:var(--red-dim);color:var(--red);border:1px solid var(--red);cursor:pointer;';
+    badge.textContent = '🔒 Not Logged In';
+    step2.style.opacity = '0.5';
+    step2.style.pointerEvents = 'none';
+    showPage('setup');
+  }
+}
+
+async function startLogin() {
+  const status = document.getElementById('loginStatus');
+  status.style.display = 'block';
+  status.innerHTML = '⏳ Opening browser window... Complete the Zerodha login there.';
+
+  try {
+    // We don't have a traderId yet at this stage — use empty string, it'll be set in step 2
+    await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ traderId: document.getElementById('traderIdInput').value.trim() || '_pending' })
+    });
+
+    toast('Browser login window opened!', 'info');
+
+    let attempts = 0;
+    const checkInterval = setInterval(async () => {
+      attempts++;
+      const authRes = await fetch('/api/auth/status');
+      const authData = await authRes.json();
+      if (authData.authenticated) {
+        clearInterval(checkInterval);
+        status.innerHTML = '✅ Logged in successfully!';
+        toast('Login successful! Now enter a Trader ID below.', 'success');
+        const step2 = document.getElementById('step2Card');
+        step2.style.opacity = '1';
+        step2.style.pointerEvents = 'auto';
+        document.getElementById('authBadge').style.cssText = 'padding:8px 12px;border-radius:6px;font-size:12px;font-weight:500;text-align:center;background:var(--green-dim);color:var(--green);border:1px solid var(--green);cursor:pointer;';
+        document.getElementById('authBadge').textContent = '✓ Logged In';
+      }
+      if (attempts > 60) clearInterval(checkInterval);
+    }, 2000);
+  } catch (err) {
+    status.innerHTML = `❌ Error: ${err.message}`;
+    toast('Login failed', 'error');
+  }
+}
+
+async function saveTraderAndGo() {
+  const traderId = document.getElementById('traderIdInput').value.trim();
+  if (!traderId || traderId === '_pending') { toast('Enter a Trader ID first', 'error'); return; }
+  await fetch('/api/settings/trader', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ traderId })
+  });
+  document.getElementById('liveTraderIdInput').value = traderId;
+  document.getElementById('traderIdDisplay').textContent = '— ' + traderId;
+  toast(`Trader set to: ${traderId}`, 'success');
+  showPage('live');
+}
+
+// ══════════════════════════════════════════════════════
+// Polling
+// ══════════════════════════════════════════════════════
+async function togglePolling() { await _togglePolling('traderIdInput', 'intervalInput'); }
+async function togglePollingFromLive() { await _togglePolling('liveTraderIdInput', 'liveIntervalInput'); }
+
+async function _togglePolling(traderInputId, intervalInputId) {
+  if (isPolling) {
+    await fetch('/api/polling/stop', { method: 'POST' });
+    toast('Polling stopped', 'info');
+  } else {
+    const traderId = document.getElementById(traderInputId).value.trim();
+    const interval = parseInt(document.getElementById(intervalInputId).value) || 30;
+    if (!traderId) { toast('Enter a Trader ID first', 'error'); showPage('setup'); return; }
+    const res = await fetch('/api/polling/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ traderId, intervalSeconds: interval })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      document.getElementById('intervalDisplay').textContent = `${interval}s`;
+      document.getElementById('traderIdDisplay').textContent = '— ' + traderId;
+      toast('Polling started!', 'success');
+    } else {
+      toast(data.error || 'Failed to start polling', 'error');
+      if (data.error?.includes('auth') || data.error?.includes('Login')) showPage('setup');
+    }
+  }
+}
+
+async function triggerManualPoll() {
+  await fetch('/api/polling/poll-now', { method: 'POST' });
+  toast('Manual poll triggered', 'info');
+}
+
+function updatePollBtns() {
+  [
+    ['mainPollBtn', '▶ Start Polling', '⏹ Stop'],
+    ['liveMainPollBtn', '▶ Start Polling', '⏹ Stop Polling']
+  ].forEach(([id, startLabel, stopLabel]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.className = isPolling ? 'btn btn-danger btn-sm' : 'btn btn-success btn-sm';
+    if (id === 'liveMainPollBtn') btn.className = btn.className.replace('btn-sm', '');
+    btn.textContent = isPolling ? stopLabel : startLabel;
+  });
+}
+
+function updatePollStatus(type, label) {
+  const el = document.getElementById('pollStatus');
+  el.className = `status-badge ${type}`;
+  el.querySelector('.dot').className = type === 'live' ? 'dot pulse' : 'dot';
+  el.querySelector('span').textContent = label;
+}
+
+// ══════════════════════════════════════════════════════
+// Live positions renderer — grouped by underlying + expiry
+// ══════════════════════════════════════════════════════
+function renderLivePositions(groups) {
+  const container = document.getElementById('livePositionsContainer');
+
+  if (!groups || groups.length === 0) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>No open positions right now.</p></div>`;
+    return;
+  }
+
+  container.innerHTML = groups.map(g => renderGroup(g)).join('');
+}
+
+function renderGroup(g) {
+  const totalClass = pnlClass(g.total_profit);
+  const rows = g.trades.map(t => {
+    const pnlTotalClass = pnlClass(t.pnl);
+    const ubClass = pnlClass(t.unbooked_pnl);
+    const bkClass = pnlClass(t.booked_pnl);
+    return `
+      <tr>
+        <td>
+          <span class="instrument-chip">${t.instrument}</span>
+          <span class="tag tag-${t.option_type}">${t.option_type}</span>
+          ${t.strike ? `<span style="font-size:11px;color:var(--text-muted);margin-left:4px;">@ ${t.strike}</span>` : ''}
+        </td>
+        <td style="font-family:monospace;">${t.quantity.toLocaleString('en-IN')}</td>
+        <td style="font-family:monospace;">${fmtINR(t.avg_price)}</td>
+        <td style="font-family:monospace;">${fmtINR(t.ltp)}</td>
+        <td>
+          <div class="pnl-cell">
+            <div class="pnl-total ${pnlTotalClass}">${fmtINRShort(t.pnl)}</div>
+            <div class="pnl-detail">
+              <span class="pnl-unrealised">U: ${fmtINRShort(t.unbooked_pnl)}</span>
+              &nbsp;
+              <span class="pnl-realised">R: ${fmtINRShort(t.booked_pnl)}</span>
+            </div>
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+
+  // Format expiry nicely
+  const expiryLabel = g.expiry ? formatExpiry(g.expiry) : '—';
+
+  return `
+    <div class="group-block">
+      <div class="group-header">
+        <span class="group-underlying">${g.underlying}</span>
+        <span class="group-expiry">Expiry: ${expiryLabel}</span>
+        ${g.underlying_price ? `<span class="group-spot">Spot: ₹${g.underlying_price?.toLocaleString('en-IN')}</span>` : ''}
+        <div class="group-pnl-block">
+          <div class="group-pnl-total ${pnlClass(g.total_profit)}">${fmtINRShort(g.total_profit)}</div>
+          <div class="group-pnl-breakdown">
+            <span class="ub">U: ${fmtINRShort(g.unbooked_pnl)}</span>
+            &nbsp;·&nbsp;
+            <span class="bk">R: ${fmtINRShort(g.booked_pnl)}</span>
+          </div>
+        </div>
+      </div>
+      <table class="trades-table">
+        <thead>
+          <tr>
+            <th>Instrument</th>
+            <th>Qty</th>
+            <th>Avg Price</th>
+            <th>LTP</th>
+            <th>PnL (Unrealised · Realised)</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+function formatExpiry(expiry) {
+  // expiry is like "2026-03-17"
+  if (!expiry) return '—';
+  try {
+    const d = new Date(expiry + 'T00:00:00');
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  } catch { return expiry; }
+}
+
+function updateStats(data) {
+  const pnl = data.totalPnl || 0;
+  const pnlEl = document.getElementById('statTotalPnl');
+  pnlEl.textContent = fmtINRShort(pnl);
+  pnlEl.className = `stat-value ${pnl > 0 ? 'green' : pnl < 0 ? 'red' : 'neutral'}`;
+
+  // Breakdown unrealised / realised from groups
+  let totalUnbooked = 0, totalBooked = 0;
+  (data.groups || []).forEach(g => { totalUnbooked += g.unbooked_pnl || 0; totalBooked += g.booked_pnl || 0; });
+  document.getElementById('statPnlBreakdown').innerHTML =
+    `<span style="color:var(--purple)">U: ${fmtINRShort(totalUnbooked)}</span>&nbsp; <span style="color:var(--yellow)">R: ${fmtINRShort(totalBooked)}</span>`;
+
+  if (data.roi != null) {
+    document.getElementById('statRoi').textContent = data.roi?.toFixed(2) + '%';
+    document.getElementById('statRoi').className = `stat-value ${data.roi > 0 ? 'green' : data.roi < 0 ? 'red' : 'blue'}`;
+  }
+  if (data.totalCapital) {
+    document.getElementById('statCapital').textContent = `Capital: ${fmtINR(data.totalCapital)}`;
+  }
+
+  document.getElementById('statPositionCount').textContent = data.count || 0;
+  document.getElementById('statLastUpdate').textContent = fmtTime(data.time);
+}
+
+// ══════════════════════════════════════════════════════
+// Event log
+// ══════════════════════════════════════════════════════
+function renderRecentEvents() {
+  const container = document.getElementById('recentEventLog');
+  if (!recentEvents.length) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>No events yet.</p></div>`;
+    return;
+  }
+  container.innerHTML = recentEvents.map((e, i) => renderEventItem(e, i === 0)).join('');
+}
+
+function renderEventItem(e, isNew = false) {
+  const pnl = e.pnl;
+  const pnlStr = pnl != null ? fmtINRShort(pnl) : '—';
+  const pnlCls = pnlClass(pnl);
+
+  const optTag = e.option_type ? `<span class="tag tag-${e.option_type}">${e.option_type}</span>` : '';
+  const strikeStr = e.strike ? ` @ ${e.strike}` : '';
+
+  return `
+    <div class="event-item ${isNew ? 'new-flash' : ''}">
+      <div class="event-time">${fmtTime(e.event_time || e.time)}</div>
+      <div>
+        <span class="event-type-badge badge-${e.event_type}">${e.event_type?.replace('_', ' ')}</span>
+      </div>
+      <div>
+        <div class="event-instrument">${e.instrument || '—'}${optTag}<span style="font-size:11px;color:var(--text-muted)">${strikeStr}</span></div>
+        ${e.notes ? `<div class="event-notes">${e.notes}</div>` : ''}
+      </div>
+      <div class="event-pnl ${pnlCls}">${pnlStr}</div>
+    </div>`;
+}
+
+async function loadEvents() {
+  const from = document.getElementById('eventsFromDate').value;
+  const to = document.getElementById('eventsToDate').value;
+  const type = document.getElementById('eventsTypeFilter').value;
+
+  let url = `/api/events?limit=300`;
+  if (from) url += `&from=${from}T00:00:00`;
+  if (to)   url += `&to=${to}T23:59:59`;
+
+  const res = await fetch(url);
+  let events = await res.json();
+  if (type) events = events.filter(e => e.event_type === type);
+
+  const container = document.getElementById('allEventLog');
+  if (!events.length) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>No events in this range.</p></div>`;
+    return;
+  }
+  container.innerHTML = events.map(e => renderEventItem(e)).join('');
+  document.getElementById('eventCountBadge').textContent = events.length;
+  document.getElementById('eventCountBadge').style.display = 'block';
+}
+
+function incEventBadge() {
+  const badge = document.getElementById('eventCountBadge');
+  badge.textContent = (parseInt(badge.textContent) || 0) + 1;
+  badge.style.display = 'block';
+}
+
+// ══════════════════════════════════════════════════════
+// Sessions
+// ══════════════════════════════════════════════════════
+async function loadSessions() {
+  const res = await fetch('/api/sessions');
+  const sessions = await res.json();
+  const container = document.getElementById('sessionsContainer');
+  if (!sessions.length) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>No sessions yet.</p></div>`;
+    return;
+  }
+  const rows = sessions.map(s => {
+    const pnl = s.final_pnl || 0;
+    const cls = pnlClass(pnl);
+    const dur = s.session_end ? fmtDuration(new Date(s.session_end) - new Date(s.session_start)) : '<span style="color:var(--green)">Active</span>';
+    return `<tr>
+      <td>${fmtDate(s.session_start)}</td>
+      <td style="font-family:monospace;">${fmtTime(s.session_start)}</td>
+      <td style="font-family:monospace;">${s.session_end ? fmtTime(s.session_end) : '—'}</td>
+      <td>${dur}</td>
+      <td class="${cls}" style="font-family:monospace;font-weight:700;">${fmtINRShort(pnl)}</td>
+      <td style="color:var(--green);font-family:monospace;">${fmtINRShort(s.peak_pnl || 0)}</td>
+      <td>${s.total_trades}</td>
+    </tr>`;
+  }).join('');
+  container.innerHTML = `
+    <table class="sessions-table">
+      <thead><tr><th>Date</th><th>Start</th><th>End</th><th>Duration</th><th>Final PnL</th><th>Peak PnL</th><th>Events</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+// ══════════════════════════════════════════════════════
+// Analytics
+// ══════════════════════════════════════════════════════
+async function loadAnalytics() {
+  const from = document.getElementById('analyticsFrom').value;
+  const to   = document.getElementById('analyticsTo').value;
+  let url = '/api/analytics?';
+  if (from) url += `from=${from}T00:00:00&`;
+  if (to)   url += `to=${to}T23:59:59`;
+
+  const res = await fetch(url);
+  const { events, sessions } = await res.json();
+  const container = document.getElementById('analyticsContainer');
+
+  if (!events.length) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📊</div><p>No data in this range.</p></div>`;
+    return;
+  }
+
+  const openedEvents = events.filter(e => e.event_type === 'OPENED');
+  const pnls = sessions.filter(s => s.final_pnl != null).map(s => s.final_pnl);
+  const totalPnl = pnls.reduce((a, b) => a + b, 0);
+  const wins = pnls.filter(p => p > 0).length;
+  const losses = pnls.filter(p => p < 0).length;
+  const winRate = pnls.length ? (wins / pnls.length * 100).toFixed(1) : 0;
+  const peakPnl = Math.max(...sessions.map(s => s.peak_pnl || 0), 0);
+  const worstPnl = Math.min(...pnls, 0);
+
+  const instrCount = {};
+  openedEvents.forEach(e => { instrCount[e.symbol || e.instrument] = (instrCount[e.symbol || e.instrument] || 0) + 1; });
+  const topInstr = Object.entries(instrCount).sort(([,a],[,b]) => b - a).slice(0, 5);
+
+  container.innerHTML = `
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-label">Total PnL</div><div class="stat-value ${totalPnl > 0 ? 'green' : totalPnl < 0 ? 'red' : 'neutral'}">${fmtINRShort(totalPnl)}</div></div>
+      <div class="stat-card"><div class="stat-label">Win Rate</div><div class="stat-value blue">${winRate}%</div><div class="stat-sub">${wins}W / ${losses}L</div></div>
+      <div class="stat-card"><div class="stat-label">Peak PnL</div><div class="stat-value green">${fmtINRShort(peakPnl)}</div></div>
+      <div class="stat-card"><div class="stat-label">Worst Loss</div><div class="stat-value red">${fmtINRShort(worstPnl)}</div></div>
+      <div class="stat-card"><div class="stat-label">Sessions</div><div class="stat-value blue">${sessions.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Events</div><div class="stat-value blue">${events.length}</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-title">🏆 Most Traded</div>
+        ${topInstr.map(([name, count]) => `
+          <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);">
+            <span style="font-family:monospace;">${name}</span>
+            <span style="color:var(--blue);font-weight:700;">${count}×</span>
+          </div>`).join('') || '<p style="color:var(--text-muted)">No data</p>'}
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-title">📅 Session PnL</div>
+        ${sessions.slice(0, 8).map(s => {
+          const pnl = s.final_pnl || 0;
+          return `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
+            <span style="color:var(--text-muted)">${fmtDate(s.session_start)}</span>
+            <span class="${pnlClass(pnl)}" style="font-family:monospace;font-weight:700;">${fmtINRShort(pnl)}</span>
+          </div>`;
+        }).join('') || '<p style="color:var(--text-muted)">No sessions</p>'}
+      </div>
+    </div>`;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Saved trades
+// ═════════════════════════════════════════════════════════════════════════════
+async function saveTradesForDay() {
+  const traderId = (document.getElementById('liveTraderIdInput').value || '').trim();
+  if (!traderId) { toast('Enter a Trader ID first', 'error'); return; }
+  const date = document.getElementById('saveTradesDate').value;
+  const res = await fetch('/api/trades/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ traderId, date })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    toast(`Saved trades for ${data.day}`, 'success');
+    loadSavedDays();
+  } else {
+    toast(data.error || 'Failed to save trades', 'error');
+  }
+}
+
+async function loadSavedDays() {
+  const input = document.getElementById('savedTraderIdInput');
+  if (!input.value) {
+    const liveId = (document.getElementById('liveTraderIdInput').value || '').trim();
+    if (liveId) input.value = liveId;
+  }
+  const traderId = (input.value || '').trim();
+  if (!traderId) return;
+
+  const res = await fetch(`/api/trades/saved?traderId=${encodeURIComponent(traderId)}`);
+  const days = await res.json();
+  const container = document.getElementById('savedDaysContainer');
+  if (!days.length) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>No saved days yet.</p></div>`;
+    return;
+  }
+
+  const rows = days.map(d => `
+    <tr>
+      <td>${d.trade_date}</td>
+      <td style="font-family:monospace;">${fmtTime(d.saved_at)}</td>
+      <td><button class="btn btn-ghost btn-sm" onclick="loadSavedDayDetails(${d.id})">View</button></td>
+    </tr>
+  `).join('');
+
+  container.innerHTML = `
+    <table class="sessions-table">
+      <thead><tr><th>Date</th><th>Saved At</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+async function loadSavedDayDetails(id) {
+  const res = await fetch(`/api/trades/saved/${id}`);
+  const row = await res.json();
+  const container = document.getElementById('savedDayDetails');
+  if (!res.ok) {
+    container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>${row.error || 'Not found'}</p></div>`;
+    return;
+  }
+
+  const s = row.summary || {};
+  const trades = s.trades || [];
+  const events = s.events || [];
+  const totals = s.totals || {};
+
+  const tradesRows = trades.map(t => `
+    <tr>
+      <td style="font-family:monospace;">${t.instrument || '-'}</td>
+      <td>${t.quantity || 0}</td>
+      <td>${fmtINR(t.avg_price || 0)}</td>
+      <td>${fmtINR(t.ltp || 0)}</td>
+      <td class="${pnlClass(t.pnl)}">${fmtINRShort(t.pnl || 0)}</td>
+      <td>${fmtINRShort(t.unbooked_pnl || 0)}</td>
+      <td>${fmtINRShort(t.booked_pnl || 0)}</td>
+    </tr>
+  `).join('');
+
+  const eventsHtml = events.length ? events.map(e => renderEventItem(e)).join('') :
+    `<div class="empty-state"><div class="empty-icon">📭</div><p>No events for this day.</p></div>`;
+
+  container.innerHTML = `
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-label">Total PnL</div><div class="stat-value ${pnlClass(totals.totalPnl || 0)}">${fmtINRShort(totals.totalPnl || 0)}</div></div>
+      <div class="stat-card"><div class="stat-label">Unrealised</div><div class="stat-value ${pnlClass(totals.unrealisedPnl || 0)}">${fmtINRShort(totals.unrealisedPnl || 0)}</div></div>
+      <div class="stat-card"><div class="stat-label">Realised</div><div class="stat-value ${pnlClass(totals.realisedPnl || 0)}">${fmtINRShort(totals.realisedPnl || 0)}</div></div>
+      <div class="stat-card"><div class="stat-label">Trades Count</div><div class="stat-value blue">${trades.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Events Count</div><div class="stat-value blue">${events.length}</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-title">Trades (Snapshot at Save Time)</div>
+      ${trades.length ? `
+        <table class="trades-table">
+          <thead>
+            <tr>
+              <th>Instrument</th>
+              <th>Qty</th>
+              <th>Avg Price</th>
+              <th>LTP</th>
+              <th>PnL</th>
+              <th>Unrealised</th>
+              <th>Realised</th>
+            </tr>
+          </thead>
+          <tbody>${tradesRows}</tbody>
+        </table>` : `<div class="empty-state"><div class="empty-icon">📭</div><p>No trades snapshot found.</p></div>`}
+    </div>
+
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-title">Events</div>
+      <div class="event-log">${eventsHtml}</div>
+    </div>`;
+}
+
+// ══════════════════════════════════════════════════════
+// Toast
+// ══════════════════════════════════════════════════════
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  el.onclick = () => el.remove();
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// ══════════════════════════════════════════════════════
+// Init
+// ══════════════════════════════════════════════════════
+connectSSE();
+const today = new Date().toISOString().split('T')[0];
+const lastMonth = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0];
+document.getElementById('eventsFromDate').value = lastMonth;
+document.getElementById('eventsToDate').value = today;
+document.getElementById('saveTradesDate').value = today;
+</script>
+</body>
+</html>
